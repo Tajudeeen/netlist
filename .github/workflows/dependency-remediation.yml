@@ -1,0 +1,58 @@
+name: Dependency remediation
+
+on:
+  push:
+    branches: ["fix/netlist-hardening-2026-12-02"]
+    paths:
+      - ".github/workflows/dependency-remediation.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  remediate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Apply non-breaking npm security updates
+        run: npm audit fix
+      - name: Build and test
+        run: npm test
+      - name: Record remaining audit findings
+        run: |
+          npm audit --json > npm-audit-after.json || true
+          node - <<'NODE'
+          const report = require('./npm-audit-after.json');
+          const totals = report.metadata?.vulnerabilities ?? {};
+          console.log('Post-remediation audit totals:', JSON.stringify(totals));
+          for (const [name, finding] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              name,
+              severity: finding.severity,
+              direct: finding.isDirect,
+              range: finding.range,
+              nodes: finding.nodes,
+              fixAvailable: finding.fixAvailable
+            }));
+          }
+          NODE
+      - name: Commit tested lockfile changes
+        run: |
+          if git diff --quiet -- package.json package-lock.json; then
+            echo "No compatible dependency updates were available."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          git commit -m "chore(deps): apply compatible security updates"
+          git push origin "HEAD:${{ github.ref_name }}"
