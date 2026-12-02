@@ -108,7 +108,7 @@ describe("DependencyAnalyzer — REF dependency discovery", function () {
     // The first edge is valid and causes circuit 2 to be cached. The second
     // edge references the same identity with an invalid input arity.
     await setCircuit(2, "0x00" + "000000" + "000001", 2, 1);
-    await setCircuit(1, ref(p, 2, 2, 1) + ref(p, 2, 3, 1).slice(2));
+    await setCircuit(1, ref(p, 2, 2, 1) + ref(p, 2, 3, 1, [0, 1, 2]).slice(2));
 
     const r = await analyzer.analyze(p, 1, 8, 32);
     expect(Number(r.totalCircuits)).to.equal(2);
