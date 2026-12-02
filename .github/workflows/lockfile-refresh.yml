@@ -1,0 +1,50 @@
+name: Lockfile refresh
+
+on:
+  push:
+    branches: ["fix/netlist-hardening-2026-12-02"]
+    paths:
+      - ".github/workflows/lockfile-refresh.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Regenerate lockfile from declared dependencies
+        run: npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Verify clean install
+        run: npm ci
+      - name: Build and test
+        run: npm test
+      - name: Audit remaining dependency tree
+        run: |
+          npm audit --json > npm-audit-after.json || true
+          node - <<'NODE'
+          const report = require('./npm-audit-after.json');
+          console.log('Post-refresh vulnerability totals:', JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({name, severity:item.severity, direct:item.isDirect, nodes:item.nodes, fixAvailable:item.fixAvailable}));
+          }
+          NODE
+      - name: Commit verified lockfile
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Lockfile already matches package.json."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore(deps): refresh lockfile after toolbox removal"
+          git push origin "HEAD:${{ github.ref_name }}"
