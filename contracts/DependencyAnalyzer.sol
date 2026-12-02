@@ -149,6 +149,24 @@ contract DependencyAnalyzer {
         digest = keccak256(abi.encode(sortedProcessors, sortedIds));
     }
 
+    /// @dev Re-check the declared pin arity even when a subtree is served
+    /// from the completed-node cache. Cache identity is circuit identity, but
+    /// a REF edge carries its own pin contract and must be validated per edge.
+    function _matchesExpected(
+        address processor,
+        uint256 tokenId,
+        PinExpectation memory expected
+    ) private view returns (bool) {
+        if (!expected.enabled) return true;
+        try netlistReader.circuitInfo(processor, tokenId) returns (
+            uint32 nIn, uint32 nOut, uint32, uint32
+        ) {
+            return nIn == expected.nIn && nOut == expected.nOut;
+        } catch {
+            return false;
+        }
+    }
+
     /// @dev Strictly validates the current netlist and, when supplied, the
     /// pin arity declared by the parent REF record.
     function _loadTargets(
@@ -216,7 +234,14 @@ contract DependencyAnalyzer {
 
         // A previously completed subtree can be accounted for in constant
         // graph work. Its execution multiplicity still counts every node.
+        // Validate this REF edge's pin contract before reusing the cached
+        // subtree, since the same circuit may be referenced with different
+        // declared arities by different parents.
         if (cacheIndex != type(uint256).max && traversal.analyzed[cacheIndex]) {
+            if (!_matchesExpected(processor, tokenId, expected)) {
+                report.missingTarget = true;
+                return;
+            }
             uint32 instances = traversal.subtreeInstances[cacheIndex];
             if (instances > MAX_EXPANDED_INSTANCES - report.expandedInstances) {
                 report.expandedInstances = MAX_EXPANDED_INSTANCES;

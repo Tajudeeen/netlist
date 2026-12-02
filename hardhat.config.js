@@ -1,10 +1,3 @@
-// The toolbox registers plugins and needs a live HardhatContext. The deploy
-// scripts load this file from plain Node, where the import throws HH5.
-try {
-  require("@nomicfoundation/hardhat-toolbox");
-} catch (e) {
-  if (e?.number !== 5) throw e; // HH5 = no context: expected outside Hardhat
-}
 require("dotenv").config();
 
 // No fallback key: fail loudly when PRIVATE_KEY is absent instead of
